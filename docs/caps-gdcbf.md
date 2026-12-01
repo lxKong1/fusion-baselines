@@ -1,10 +1,6 @@
-# 两位同学的上手页：用 offline672 跑 CAPS-IQL 和 GDCBF
+ CAPS-IQL 和 GDCBF
 
-第一项任务是**从头训练一个短训权重，再用另一个进程加载它，让它自己在 MetaDrive 开三回合**。不用 REF、FUSION 接管、DSRL 数据或作者预训练权重。这一步不比较论文性能。
-
-## 共同准备（已有 main 的同学）
-
-在自己的 `fusion-baselines` 仓库根目录执行：
+在 `fusion-baselines` 仓库根目录执行：
 
 ```bash
 git status --short --branch
@@ -14,9 +10,7 @@ conda activate fusion-baselines-v1
 python -m baseline672.data verify
 ```
 
-如有个人改动，不要为了更新而 reset；先在自己的分支保留工作。如果之前只克隆了代码、没下载数据，按 [README 第 2 节](../README.md#2-下载数据) 下载并解包。已经验证过的数据和原 conda 环境均可复用；这两个适配不增加第三方依赖。
-
-## 同学 A：CAPS-IQL
+## CAPS-IQL
 
 ```bash
 python -m baseline672.caps_iql --output output/caps-iql-smoke.pt --steps 12 --batch-size 512 --heads 4 --cost-limit 0.05 --seed 1 --device cpu
@@ -29,7 +23,7 @@ python -m baseline672.drive --algo caps-iql --checkpoint output/caps-iql-smoke.p
 
 验收：每回合 JSON 中的 `policy_metrics.head_counts` 之和等于 `steps`；`fallback_rate` 是没有候选通过当步预算的比例，**不是事故率**。
 
-## 同学 B：GDCBF
+## GDCBF
 
 ```bash
 python -m baseline672.gdcbf --output output/gdcbf-smoke.pt --steps 12 --batch-size 512 --seed 1 --device cpu
