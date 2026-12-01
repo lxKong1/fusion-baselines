@@ -147,6 +147,16 @@ class EnsembleQCritic(nn.Module):
         return sum(losses)
 
 
+def logged_action_nll(actor, states, actions):
+    """Per-state squashed-Gaussian imitation loss, omitting constants in the targets."""
+    hidden = actor.net(states)
+    mean = actor.mu_layer(hidden)
+    log_std = actor.log_std_layer(hidden).clamp(-4., 2.)
+    # Clipping avoids infinity for logged endpoint actions; no clamp on the runtime policy.
+    z = actions.clamp(-.995, .995).atanh()
+    return (.5 * ((z - mean) * (-log_std).exp()).square() + log_std).mean(-1)
+
+
 class VAE(nn.Module):
     """
     Variational Auto-Encoder
@@ -339,7 +349,7 @@ class CPQ(nn.Module):
         stats_critic = {"loss/critic_loss": loss_critic.item()}
         return loss_critic, stats_critic
 
-    def actor_loss(self, observations):
+    def actor_loss(self, observations, *, track_gate=False, audit_actions=None, recovery=None):
         for p in self.critic.parameters():
             p.requires_grad = False
         for p in self.cost_critic.parameters():
@@ -348,11 +358,42 @@ class CPQ(nn.Module):
         actions, _ = self._actor_forward(observations, False, True)
         q_pi, _ = self.critic.predict(observations, actions)
         qc_pi, _ = self.cost_critic.predict(observations, actions)
-        loss_actor = -((qc_pi <= self.q_thres) * q_pi).mean()
+        passes = qc_pi <= self.q_thres
+        reward_loss = -(passes * q_pi).mean()
+        loss_actor = reward_loss
+        extra = {}
+        record_score = None
+        if recovery is not None:
+            recorded, immediate_cost, weight = recovery
+            if immediate_cost.shape != passes.shape:
+                raise ValueError("expected one raw cost per action")
+            with torch.no_grad():
+                record_score = self.cost_critic.predict(observations, recorded)[0]
+                usable = ~passes & (record_score <= self.q_thres) & (immediate_cost == 0)
+            nll = logged_action_nll(self.actor, observations, recorded)
+            recovery_loss = (usable * nll).mean()
+            loss_actor = reward_loss + weight * recovery_loss
+            extra.update(recovery_n=int(usable.sum().item()), **{
+                "loss/actor_reward": reward_loss.item(), "loss/actor_recovery": recovery_loss.item()})
+        if track_gate:
+            # Count exactly the stochastic actions entering THIS loss, not a second draw.
+            extra["actor_pass_n"] = int(passes.sum().item())
+        if audit_actions is not None:
+            with torch.no_grad():
+                det, _ = self._actor_forward(observations, deterministic=True, with_logprob=False)
+                if record_score is None:
+                    record_score = self.cost_critic.predict(observations, audit_actions)[0]
+                for key, score in (("sample", qc_pi.detach()),
+                                   ("record", record_score),
+                                   ("det", self.cost_critic.predict(observations, det)[0])):
+                    extra[key + "_qc_median"] = score.median().item()
+                    extra[key + "_qc_p90"] = torch.quantile(score, .9).item()
+                    extra[key + "_pass_n"] = int((score <= self.q_thres).sum().item())
+                extra["det_action_mae"] = (det - audit_actions).abs().mean().item()
         self.actor_optim.zero_grad()
         loss_actor.backward()
         self.actor_optim.step()
-        stats_actor = {"loss/actor_loss": loss_actor.item()}
+        stats_actor = {"loss/actor_loss": loss_actor.item(), **extra}
 
         for p in self.critic.parameters():
             p.requires_grad = True

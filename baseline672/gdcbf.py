@@ -58,17 +58,18 @@ class DiffusionActor(nn.Module):
         return (weights * squared_error).mean()
 
     @torch.no_grad()
-    def sample(self, s, generator):
+    def sample(self, s, generator, temperature=1., repeat_final=0):
         def noise():
             return torch.randn((len(s), 2), dtype=s.dtype, device=s.device, generator=generator)
 
         x = noise()
-        for j in reversed(range(self.steps)):
+        # M from the authors' DDPM sampler: optional extra deterministic t=0 updates.
+        for j in list(reversed(range(self.steps))) + [0] * repeat_final:
             t = torch.full((len(s),), j, dtype=torch.long, device=s.device)
             alpha, ab = self.alpha[j], self.alpha_bar[j]
             x = (x - (1 - alpha) / (1 - ab).sqrt() * self(s, x, t)) / alpha.sqrt()
             if j:
-                x = x + (1 - alpha).sqrt() * noise()
+                x = x + temperature * (1 - alpha).sqrt() * noise()
             x = x.clamp(-1., 1.)
         return x
 
@@ -90,11 +91,16 @@ class GDCBF(nn.Module):
 def factory(args, replay, episodes):
     if not math.isfinite(args.barrier_scale) or args.barrier_scale <= 0 or args.candidates < 1:
         raise ValueError("need positive finite barrier scale and positive candidate count")
+    floor, beta = getattr(args, "std_floor", 1e-6), getattr(args, "adv_temperature", 3.)
+    noise = getattr(args, "sampling_temperature", 1.)
+    repeat = getattr(args, "repeat_final", 0)
+    if not all(map(math.isfinite, (floor, beta, noise))) or floor <= 0 or beta <= 0 or noise < 0 or repeat < 0:
+        raise ValueError("invalid standard deviation floor or temperature")
     net = GDCBF(args.hidden_dim, args.diffusion_steps).to(args.device)
     # Fit only on offline data; share one coordinate system for s, s' and live observations.
     current = replay.arrays[0]
     net.center.copy_(torch.as_tensor(current.mean(0, dtype=np.float64), device=args.device))
-    net.scale.copy_(torch.as_tensor(current.std(0, dtype=np.float64).clip(1e-6), device=args.device))
+    net.scale.copy_(torch.as_tensor(current.std(0, dtype=np.float64).clip(floor), device=args.device))
     returns = [float(e["rewards"].sum(dtype=np.float64)) for e in episodes]
     spread = max(returns) - min(returns)
     if spread <= 0 or not math.isfinite(spread):
@@ -102,7 +108,8 @@ def factory(args, replay, episodes):
     cfg = dict(width=args.hidden_dim, gamma=args.gamma, candidates=args.candidates,
                diffusion_steps=args.diffusion_steps, mode="smooth", barrier_scale=args.barrier_scale,
                reward_factor=1000. / spread, return_min=min(returns), return_max=max(returns),
-               tau_h=0.15, tau_r=0.75, temperature=3., r_min=-0.001, lr=3e-4,
+               tau_h=0.15, tau_r=0.75, temperature=beta, r_min=-0.001, lr=3e-4,
+               std_floor=floor, sampling_temperature=noise, repeat_final=repeat,
                actor_lr_period=3000000, ema=0.005)
     optimizers = {k: torch.optim.Adam(getattr(net, k).parameters(), lr=cfg["lr"])
                   for k in ("actor", "qh", "qr", "vh", "vr")}
@@ -157,6 +164,8 @@ def choose_candidate(twin_scores):
 class Policy:
     def __init__(self, net, cfg, device, seed):
         self.net, self.device, self.n = net.eval(), device, cfg["candidates"]
+        self.noise = cfg.get("sampling_temperature", 1.)
+        self.repeat_final = cfg.get("repeat_final", 0)
         self.rng = torch.Generator(device=device)
         self.seed_episode(seed)
         self.reset()
@@ -170,7 +179,7 @@ class Policy:
     @torch.no_grad()
     def act(self, obs):
         s = self.net.normalized(online_state(obs, self.device)).expand(self.n, -1)
-        a = self.net.actor.sample(s, self.rng)
+        a = self.net.actor.sample(s, self.rng, self.noise, self.repeat_final)
         idx, score = choose_candidate(self.net.fixed_h(s, a))
         self.steps += 1
         self.feasible += int(score <= 0.)
@@ -183,7 +192,8 @@ class Policy:
 
     def episode_metrics(self):
         n = max(1, self.steps)
-        return dict(candidates_per_step=self.n, feasible_candidate_rate=self.feasible / n,
+        return dict(candidates_per_step=self.n, sampling_temperature=self.noise, repeat_final=self.repeat_final,
+                    feasible_candidate_rate=self.feasible / n,
                     selected_barrier_mean=self.score_sum / n)
 
 
@@ -200,6 +210,10 @@ def main():
     p.add_argument("--barrier-scale", type=float, default=25., help="positive training label ONLY")
     p.add_argument("--candidates", type=int, default=16)
     p.add_argument("--diffusion-steps", type=int, default=5)
+    p.add_argument("--std-floor", type=float, default=1e-6, help="offline coordinate scale floor")
+    p.add_argument("--adv-temperature", type=float, default=3., help="reward advantage inverse temperature")
+    p.add_argument("--sampling-temperature", type=float, default=1., help="intermediate DDPM noise multiplier")
+    p.add_argument("--repeat-final", type=int, default=0, help="repeat the deterministic last denoising step M times")
     fit(p.parse_args(), NAME, REVISION, factory)
 
 

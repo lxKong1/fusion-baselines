@@ -50,6 +50,9 @@ def factory(args, replay, episodes):
     cfg = dict(width=args.hidden_dim, heads=args.heads, gamma=args.gamma, budget=args.cost_limit,
                horizon=1000, reward_scale=0.1, cost_scale=1., expectile=0.5,
                beta=3., lr=3e-4, ema=0.005, actor_lr_period=1000000)
+    if getattr(args, "normalize_states", False):
+        from .cpq_support import standardize_replay
+        cfg["normalization"] = standardize_replay(replay)
     ao, qo, vo = (torch.optim.Adam(m.parameters(), lr=cfg["lr"]) for m in (net.actor, net.q, net.v))
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(ao, cfg["actor_lr_period"])
 
@@ -97,6 +100,9 @@ def choose_head(rewards, costs, limit):
 class Policy:
     def __init__(self, net, cfg, device):
         self.net, self.gamma, self.device = net.eval(), cfg["gamma"], device
+        stats = cfg.get("normalization")
+        self.stats = (tuple(torch.as_tensor(stats[k], dtype=torch.float32, device=device)
+                            for k in ("mean", "scale")) if stats is not None else None)
         self.configure(cfg["horizon"], cfg["budget"])
 
     def configure(self, horizon, budget=None):
@@ -114,6 +120,8 @@ class Policy:
     @torch.no_grad()
     def act(self, obs):
         s = online_state(obs, self.device)
+        if self.stats is not None:
+            s = (s - self.stats[0]) / self.stats[1]
         a = self.net.actions(s)[0]
         repeated = s.expand(len(a), -1)
         reward = self.net.q[0](repeated, a).min(0).values
@@ -146,6 +154,8 @@ def load_policy(checkpoint, device="cpu"):
 
 def main():
     p = parser(NAME, 512)
+    p.add_argument("--normalize-states", action="store_true",
+                   help="fit offline state statistics once and apply also during driving")
     p.add_argument("--heads", type=int, default=2, help="reward, optional mixed heads, negative-cost")
     p.add_argument("--cost-limit", type=float, default=0.05, help="deployment budget, not training labels")
     fit(p.parse_args(), NAME, REVISION, factory)

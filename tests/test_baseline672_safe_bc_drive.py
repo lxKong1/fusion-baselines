@@ -37,7 +37,8 @@ def test_bc_validates_safe_filter(change):
         pairs([dict(episode(), **change)])
 
 
-def test_rollout_order_and_bounded_actions():
+@pytest.mark.parametrize("action_stats", [False, True])
+def test_rollout_order_and_bounded_actions(action_stats):
     log = []
     class Env:
         def reset(self, force_seed):
@@ -55,6 +56,11 @@ def test_rollout_order_and_bounded_actions():
             return np.array([.25, -.5])
         def observe(self, a, r, c):
             log.append(("observe", r, c))
-    row = drive_episode(Env(), Agent(), 9, 10)
+    row = drive_episode(Env(), Agent(), 9, 10, action_stats=action_stats)
     assert row["outcome"] == "collision" and row["steps"] == 1
+    if action_stats:
+        assert row["applied_controls"] == dict(mean_steer=.25, mean_long=-.5,
+                                               min_long=-.5, max_long=-.5, fraction_brake=1.)
+    else:
+        assert "applied_controls" not in row
     assert log == [("reset_env", 9), "reset_agent", ("act", 7), ("step", (.25, -.5)), ("observe", 0., 1.)]

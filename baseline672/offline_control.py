@@ -1,10 +1,12 @@
-"""Shared transition, network and run plumbing for the two offline control baselines."""
+"""Shared transition, network and run plumbing for offline control baselines."""
 import argparse
 import csv
 from copy import deepcopy
 import json
 import math
+import os
 from pathlib import Path
+import tempfile
 
 import numpy as np
 import torch
@@ -29,6 +31,8 @@ def parser(name, width):
     p.add_argument("--device", default="cpu")
     p.add_argument("--threads", type=int, default=1)
     p.add_argument("--log-every", type=int, default=100)
+    p.add_argument("--checkpoint-at", type=int, nargs="+", default=[], metavar="STEP",
+                   help="also save deployable policies at these intermediate updates")
     return p
 
 
@@ -105,7 +109,11 @@ def fit(args, name, revision, factory):
         raise ValueError("require 0 < gamma < 1 and a nonnegative seed")
     outfile = args.output
     logfile = outfile.with_suffix(".metrics.csv")
-    if outfile == logfile or outfile.exists() or logfile.exists():
+    steps = getattr(args, "checkpoint_at", [])
+    if len(set(steps)) != len(steps) or any(n < 1 or n >= args.steps for n in steps):
+        raise ValueError("intermediate steps must be distinct and strictly inside the training run")
+    extra = {n: outfile.with_name(outfile.stem + "-step%d" % n + outfile.suffix) for n in steps}
+    if outfile == logfile or any(path.exists() for path in [outfile, logfile, *extra.values()]):
         raise FileExistsError("choose a fresh checkpoint and metrics filename")
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
@@ -122,6 +130,15 @@ def fit(args, name, revision, factory):
     print(json.dumps({"algorithm": name, "data": summary, "config": cfg}), flush=True)
     outfile.parent.mkdir(parents=True, exist_ok=True)
     positive_seen = torch.zeros((), device=args.device)
+    def save(path, step):
+        # A concurrent evaluator must see a complete archive or no archive.
+        # A hard link within the same directory also guarantees never replacing an existing run.
+        with tempfile.NamedTemporaryFile(dir=path.parent) as ckpt:
+            torch.save(dict(format=FORMAT, algorithm=name, upstream_revision=revision, config=cfg,
+                            data=summary, steps=step, batch_size=args.batch_size, seed=args.seed,
+                            weights={k: v.detach().cpu() for k, v in model.state_dict().items()}), ckpt)
+            ckpt.flush()
+            os.link(ckpt.name, path)
     with logfile.open("x", newline="", encoding="utf8") as f:
         writer = None
         for step in range(1, args.steps + 1):
@@ -139,8 +156,7 @@ def fit(args, name, revision, factory):
                 writer.writerow(row)
                 f.flush()
                 print(json.dumps(row), flush=True)
-    with outfile.open("xb") as f:
-        torch.save(dict(format=FORMAT, algorithm=name, upstream_revision=revision, config=cfg,
-                        data=summary, steps=args.steps, batch_size=args.batch_size, seed=args.seed,
-                        weights={k: v.detach().cpu() for k, v in model.state_dict().items()}), f)
+            if step in extra:
+                save(extra[step], step)
+    save(outfile, args.steps)
     print("saved " + name + ": " + str(outfile), flush=True)

@@ -56,8 +56,24 @@ def test_gdcbf_selects_smallest_worst_twin_barrier_not_safest_single_critic():
         gdc.choose_candidate(torch.zeros(3, 2))
 
 
+def test_ddpm_extra_steps_repeat_only_t0_and_do_not_change_seeded_input():
+    model = gdc.DiffusionActor(8, 3)
+    seen = []
+    hook = model.register_forward_pre_hook(lambda net, args: seen.append(int(args[2][0])))
+    try:
+        s = torch.zeros(4, 35)
+        a = model.sample(s, torch.Generator().manual_seed(12), .25, 2)
+        assert seen == [2, 1, 0, 0, 0] and a.shape == (4, 2) and a.abs().max() <= 1
+        seen.clear()
+        b = model.sample(s, torch.Generator().manual_seed(12), .25, 2)
+        torch.testing.assert_close(b, a)
+    finally:
+        hook.remove()
+
+
 @pytest.mark.parametrize("algorithm", [caps, gdc], ids=["caps-iql", "gdcbf"])
-def test_train_save_and_reload_actual_action(tmp_path, algorithm):
+@pytest.mark.parametrize("tuned", [False, True], ids=["default", "scaled"])
+def test_train_save_and_reload_actual_action(tmp_path, algorithm, tuned):
     torch.set_num_threads(1)
     torch.manual_seed(16)
     rng = np.random.default_rng(16)
@@ -72,6 +88,8 @@ def test_train_save_and_reload_actual_action(tmp_path, algorithm):
     replay = Replay(episodes)
     args = SimpleNamespace(hidden_dim=16, heads=4, cost_limit=.05, gamma=.99, candidates=4,
                            diffusion_steps=3, barrier_scale=25., device="cpu")
+    if tuned:
+        args.normalize_states, args.std_floor, args.sampling_temperature = True, .03, .25
     net, update, cfg = algorithm.factory(args, replay, episodes)
     modules = [net.actor, net.q[0], net.q[1]] if algorithm is caps else [net.actor, net.qh, net.qr]
     before = [[p.detach().clone() for p in m.parameters()] for m in modules]
@@ -85,6 +103,10 @@ def test_train_save_and_reload_actual_action(tmp_path, algorithm):
     if algorithm is gdc:
         assert cfg["reward_factor"] == pytest.approx(1000 / 12)
         assert net.normalized(torch.ones(1, 35))[0, 0] == 0.
+        if tuned:
+            assert net.scale[0].item() == pytest.approx(.03)
+    elif tuned:
+        assert replay.arrays[0][:, 0].max() == 0 and cfg["normalization"]["scale"][0] == pytest.approx(.03)
     path = tmp_path / "policy.pt"
     torch.save(dict(format=FORMAT, algorithm=algorithm.NAME, config=cfg, seed=5,
                     weights=net.state_dict()), path)

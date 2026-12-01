@@ -1,6 +1,6 @@
 # FUSION Baselines · MetaDrive 离线驾驶
 
-用同一份 **672 条离线轨迹**从头训练 FUSION、Safe BC、CPQ、CAPS-IQL 或 GDCBF，再把**自己训练出的策略**放入 MetaDrive 实际驾驶。代码与[训练数据](https://github.com/lxKong1/fusion-baselines/releases/tag/offline672-v1)在同一个仓库。
+用同一份 **672 条离线轨迹**从头训练 FUSION、Safe BC、CPQ、CAPS-IQL、GDCBF 或 LSPC，再把**自己训练出的策略**放入 MetaDrive 实际驾驶。代码与[训练数据](https://github.com/lxKong1/fusion-baselines/releases/tag/offline672-v1)在同一个仓库。
 
 ## 1. 获取代码和配置环境
 
@@ -17,7 +17,7 @@ python -m pip check
 
 所有命令都在仓库根目录运行。如果环境已建好，直接激活即可。我们使用 Python 3.8.20、PyTorch 1.10.1、Gym 0.21 和 [FUSION 作者的 MetaDrive fork](https://github.com/HenryLHH/metadrive_clean)；安装脚本固定了提交并修正其 Gym 依赖声明，请勿替换为 PyPI 最新版。环境文件面向 Linux x86-64。
 
-**已克隆 `main` 的同学**：在仓库里运行 `git pull --ff-only origin main`，激活原环境即可。新增两个方法不需要重装环境、安装 JAX 或重下已解包的数据。分工、可复制的训练/驾驶命令、cost 注意事项见[两位同学的上手页](docs/caps-gdcbf.md)。
+**已克隆 `main` 的同学**：在干净的 main 里运行 `git pull --ff-only origin main`，激活原环境即可；有自己的未提交工作请先保留。无需重装环境、安装 JAX 或重下已解包的数据。见[三种新基线和 CPQ 的训练、开车与复核命令](docs/three-baselines-offline672.md)。
 
 ## 2. 下载数据
 
@@ -36,12 +36,13 @@ python -m baseline672.data verify
 | CPQ | 全部 672 条，含 115 个正 cost 转移 | 当前 state35 |
 | CAPS-IQL | 全部 672 条；用原始事故 cost 训练负代价价值，部署时按剩余预算选策略头 | 当前 state35 |
 | GDCBF | 全部 672 条；仅在训练内部将原始 cost 换算成屏障标签，部署时给扩散候选动作打分 | 当前 state35 |
+| LSPC-O | 全部 672 条；用代价优势学习安全动作解码器，用奖励优势学习潜在动作选择器 | 当前 state35 |
 
 数据来自 472 条人工驾驶、200 条 FUSION 驾驶，保留 141,345 个有效转移；556 次成功、77 次碰撞、38 次离路、1 次超时。没有预先拆分训练/验证/测试集。每条 T 步轨迹包含 T+1 帧观测（35 维状态、240 维 LiDAR、5×84×84 的语义鸟瞰图），以及 T 个二维动作、奖励、碰撞或离路代价、终止标记和超时标记。`manifest.json` 记录轨迹来源、场景、种子、结局及校验信息。
 
 ## 3. 训练baseline，测试效果
 
-以下三组命令彼此独立；**CAPS-IQL 和 GDCBF** 的两组命令在[专门的上手页](docs/caps-gdcbf.md)。短训练只验证流程，不衡量性能。重复实验请换新的输出文件名，避免覆盖。
+以下三组命令彼此独立；**CAPS-IQL、GDCBF、LSPC** 的完整训练和驾驶命令在[上手页](docs/three-baselines-offline672.md)。短训练只验证流程，不衡量性能。重复实验请换新的输出文件名，避免覆盖。
 
 **FUSION**
 
@@ -73,6 +74,7 @@ python -m baseline672.drive --algo cpq --checkpoint output/cpq-smoke.pt --scene 
 - [FUSION](baseline672/fusion_policy.py) 保留策略骨干、关键制动事件抽样和辅助损失；在本数据集上重新计算回报、代价与事件。部署初始目标为 RTG=200、CTG=0。
 - [Safe BC](baseline672/safe_bc.py) 按轨迹真实结局和 cost 筛选，用原 StateEncoder 的 35→64→64→4 状态分支模仿动作，推理取有界均值。
 - [CPQ](docs/cpq.md) 说明代价 Critic 的梯度、动作范围与超时处理。本仓库提供适配版，不声称复现论文指标。
+- [CPQ 保留原损失的训练配方](docs/three-baselines-offline672.md#cpq)：默认复现命令不变；新配方使用全部数据做行为初始化，再做真正的 CPQ 更新。
 - [CAPS-IQL 和 GDCBF](docs/caps-gdcbf.md) 为本数据集的 PyTorch 适配，说明中列出固定上游版本、预算单位、终止规则，以及如何检查确实运行了各自的控制策略。
 - 添加下一个方法时，复用 [load_episodes](baseline672/data.py)，为自己的 checkpoint 实现 `reset()`、`act(obs)`、`observe(action,reward,cost)`，在[驾驶入口](baseline672/drive.py)的 `MODULES` 注册；如果新策略使用 BEV，还需启用相应环境观测。附训练和驾驶两条命令即可。
 - 单元测试：`python -m pytest -q tests`（不需要下载完整数据）。
