@@ -8,9 +8,11 @@ from pathlib import Path
 import random
 
 import numpy as np
+from fusion.costs import COLLISION_KEYS, collision_from_record, safety_cost_from_record
 
 
-MODULES = {"fusion": "fusion_policy", "safe-bc": "safe_bc", "cpq": "cpq_policy"}
+MODULES = {"fusion": "fusion_policy", "safe-bc": "safe_bc", "cpq": "cpq_policy",
+           "caps-iql": "caps_iql", "gdcbf": "gdcbf"}
 
 
 def build_environment_config(args):
@@ -44,7 +46,9 @@ def build_environment_config(args):
 def drive_episode(env, policy, seed, horizon, render=False):
     obs = env.reset(force_seed=seed)
     policy.reset()
-    total_r, total_c = 0., 0.
+    if hasattr(policy, "seed_episode"):
+        policy.seed_episode(seed)
+    total_r, total_c, env_cost = 0., 0., 0.
     for step in range(1, horizon + 1):
         a = np.asarray(policy.act(obs), dtype=np.float32)
         if a.shape != (2,) or not np.isfinite(a).all() or np.max(np.abs(a)) > 1.00001:
@@ -56,18 +60,27 @@ def drive_episode(env, policy, seed, horizon, render=False):
             raise RuntimeError("simulator did not execute the loaded policy's action")
         if getattr(getattr(env, "vehicle", None), "expert_takeover", False):
             raise RuntimeError("unexpected expert takeover in baseline rollout")
-        cost = float(info["cost"])
+        # Pass raw first-event cost to the policy. A dense environmental cost,
+        # e.g. for proximity, is not an incident and must not spend CAPS's budget.
+        if not any(k in info for k in COLLISION_KEYS + ("out_of_road",)):
+            raise ValueError("cannot distinguish accident cost: missing simulator event flags")
+        cost = safety_cost_from_record(info)
+        env_cost += float(info["cost"])
         policy.observe(actual, float(reward), cost)
         total_r += float(reward)
         total_c += cost
         if render:
             env.render(mode="human")
         if done or cost > 0 or step == horizon:
-            crash = any(info.get(k, False) for k in ("crash_vehicle", "crash_building", "crash_object", "crash"))
+            crash = collision_from_record(info)
             outcome = ("collision" if crash else "off_road" if info.get("out_of_road") else
-                       "safety_event" if cost else "success" if info.get("arrive_dest") else
+                       "success" if info.get("arrive_dest") else
                        "timeout" if info.get("max_step") or step == horizon else "other_terminal")
-            return dict(seed=seed, steps=step, outcome=outcome, reward=total_r, cost=total_c)
+            row = dict(seed=seed, steps=step, outcome=outcome, reward=total_r, cost=total_c,
+                       env_cost=env_cost)
+            if hasattr(policy, "episode_metrics"):
+                row["policy_metrics"] = policy.episode_metrics()
+            return row
 
 
 def main():
@@ -80,12 +93,16 @@ def main():
     p.add_argument("--horizon", type=int, default=1000)
     p.add_argument("--traffic-density", type=float, default=.2)
     p.add_argument("--episodes", type=int, default=1)
+    p.add_argument("--cost-limit", type=float, default=None,
+                   help="CAPS-IQL only: override the checkpoint's raw episode budget [0,1]")
     p.add_argument("--render", action="store_true", help="Open the native MetaDrive window")
     args = p.parse_args()
     if not (2 <= args.horizon <= 1000 and args.episodes > 0 and 0 <= args.traffic_density <= 1):
         p.error("expected horizon in [2,1000], positive episodes and density in [0,1]")
     if not args.checkpoint.is_file():
         p.error("checkpoint not found")
+    if args.cost_limit is not None and (args.algo != "caps-iql" or not 0 <= args.cost_limit <= 1):
+        p.error("--cost-limit is a CAPS-IQL raw budget in [0,1]")
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     from panda3d.core import loadPrcFileData
@@ -102,6 +119,8 @@ def main():
     torch.set_num_threads(1)
     module = importlib.import_module("baseline672." + MODULES[args.algo])
     policy = module.load_policy(args.checkpoint, args.device)
+    if args.algo == "caps-iql":
+        policy.configure(args.horizon, args.cost_limit)
     config = build_environment_config(args)
     digest = hashlib.sha256(args.checkpoint.read_bytes()).hexdigest()
     env = State_TopDownMetaDriveEnv(config)
