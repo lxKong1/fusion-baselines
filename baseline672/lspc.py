@@ -1,8 +1,8 @@
 """Latent Safety-Constrained Policy (LSPC-O), for the offline672 transition format.
 
-Independent implementation. Source/equations and dataset-specific conventions:
-docs/three-baselines-offline672.md. Deployment uses the learned reward-guided
-latent policy and the cost-trained decoder, not an expert or a separate shield.
+Independent implementation; see the repository README for usage and upstream references.
+Deployment uses the learned reward-guided latent policy and the cost-trained
+decoder, not an expert or a separate shield.
 """
 import math
 

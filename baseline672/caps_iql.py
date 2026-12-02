@@ -1,4 +1,4 @@
-"""CAPS-IQL for state35 and a terminal binary cost. See docs/caps-gdcbf.md."""
+"""CAPS-IQL for state35 and a terminal binary cost. See the repository README."""
 import math
 
 import numpy as np

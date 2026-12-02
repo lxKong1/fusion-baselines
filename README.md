@@ -42,7 +42,7 @@ python -m baseline672.data verify
 
 ## 3. 训练baseline，测试效果
 
-六种算法任选一组：第一条命令从头训练，第二条命令加载**你刚训练出的本地权重**，在 MetaDrive 环岛驾驶。不需要下载预训练模型。重复实验请换新的输出文件名，并相应更新驾驶命令的 `--checkpoint`。前三组是 CPU 短训示例，只用于验证流程。
+六种算法任选一组。第一条命令用第 2 步下载的 offline672 从头训练，第二条命令在 MetaDrive 环岛测试自己的模型：`--checkpoint` 填第一条命令的输出路径即可。不需要下载预训练模型。重跑时请换一个输出文件名，两条命令里的路径一起改。文件名含 `-smoke` 的是 CPU 短训示例，只用于验证流程。
 
 **FUSION**
 
@@ -67,40 +67,48 @@ python -m baseline672.drive --algo cpq --checkpoint output/cpq-smoke.pt --scene 
 
 这三个短训示例若要延长，可替换 `--steps`、`--batch-size` 并更换输出路径：FUSION 为 4,000 次更新 / batch 128，Safe BC 为 50,000 / 128，CPQ 为 100,000 / 512。它们是示例，不是统一或调优过的比较预算。
 
-下面三组使用已验证的训练配置，均用全部 672 条轨迹，训练种子为 `1`；没有 GPU 时，把训练命令末尾的 `cuda:0` 换成 `cpu` 即可。
+CPQ 也提供行为初始化的训练方式，初始化同样只用这 672 条离线轨迹，不加载外部模型：
 
-**CAPS-IQL（训练 10,000 步，测试最终权重）**
+```bash
+bash scripts/train_cpq_minimal.sh warm-tuned 1 output/cpq-s1.pt cuda:0
+python -m baseline672.drive --algo cpq --checkpoint output/cpq-s1.pt --scene O --traffic-density 0.2 --seed 940000
+```
+
+下面三组都用全部 672 条轨迹。训练脚本的参数依次是算法名、训练种子、输出路径和设备；没有 GPU 时，把 `cuda:0` 换成 `cpu` 即可。
+
+**CAPS-IQL**
 
 ```bash
 bash scripts/train_three_baselines.sh caps-iql 1 output/caps-s1.pt cuda:0
 python -m baseline672.drive --algo caps-iql --checkpoint output/caps-s1.pt --scene O --traffic-density 0.2 --seed 940000 --episodes 3
 ```
 
-**GDCBF（smooth 版本，训练 20,000 步，测试最终权重）**
+**GDCBF（smooth 版本）**
 
 ```bash
 bash scripts/train_three_baselines.sh gdcbf 1 output/gdc-s1.pt cuda:0
 python -m baseline672.drive --algo gdcbf --checkpoint output/gdc-s1.pt --scene O --traffic-density 0.2 --seed 940000 --episodes 3
 ```
 
-**LSPC-O（训练 10,000 步，测试第 5,000 步权重）**
+**LSPC-O**
 
 ```bash
 bash scripts/train_three_baselines.sh lspc 1 output/lspc-s1.pt cuda:0
-python -m baseline672.drive --algo lspc --checkpoint output/lspc-s1-step5000.pt --scene O --traffic-density 0.2 --seed 940000 --episodes 3
+python -m baseline672.drive --algo lspc --checkpoint output/lspc-s1.pt --scene O --traffic-density 0.2 --seed 940000 --episodes 3
 ```
 
-LSPC-O 的命令名是 `lspc`。`lspc-s1-step5000.pt` 由这次训练自动保存，是之前在开发场景选定的中间权重，不是要另外下载的文件。
+默认无窗口；在有图形桌面的机器上，给驾驶命令加 `--render` 即可观看。`--episodes` 控制回合数，`--traffic-density` 控制车流密度，`--scene` 可选 S/O/R/T/X。车辆执行自己的策略，没有外部接管。正式比较请使用相同场景、密度和独立评估种子；加 `--fresh-env` 可逐回合重建环境并记录起点指纹。
 
-默认无窗口；本机有图形桌面时，在驾驶命令后加 **`--render`** 可看 MetaDrive 原生视图。`--episodes` 控制回合数，`--traffic-density` 控制车流密度，`--scene` 可选 S/O/R/T/X。车辆执行该策略自己的动作，没有外部接管；每回合打印步数、终止原因、累计奖励、代价和权重摘要。只加载可信的 PyTorch 权重。正式比较请使用相同场景、密度和独立评估种子。
+要保存测试结果，在驾驶命令后加 `--results output/drive.jsonl`；结束后运行 `python -m baseline672.drive_summary output/drive.jsonl` 汇总到达、碰撞、离路、超时、平均奖励和平均事故代价。每次测试使用新文件名。判断事故看 `outcome` 和 `cost`（首次碰撞或离路为 1），不要把模拟器的稠密代价 `env_cost` 或算法自己的筛选率当成事故率。只加载可信的 PyTorch 权重。
 
 ## 4. 适配和扩展
 
 - [FUSION](baseline672/fusion_policy.py) 保留策略骨干、关键制动事件抽样和辅助损失；在本数据集上重新计算回报、代价与事件。部署初始目标为 RTG=200、CTG=0。
 - [Safe BC](baseline672/safe_bc.py) 按轨迹真实结局和 cost 筛选，用原 StateEncoder 的 35→64→64→4 状态分支模仿动作，推理取有界均值。
-- [CPQ](docs/cpq.md) 说明代价 Critic 的梯度、动作范围与超时处理。本仓库提供适配版，不声称复现论文指标。
-- [CPQ 保留原损失的训练配方](docs/three-baselines-offline672.md#cpq)：默认复现命令不变；新配方使用全部数据做行为初始化，再做真正的 CPQ 更新。
-- [CAPS-IQL 和 GDCBF](docs/caps-gdcbf.md) 为本数据集的 PyTorch 适配，说明中列出固定上游版本、预算单位、终止规则，以及如何检查确实运行了各自的控制策略。
+- [CPQ](baseline672/cpq_core.py) 在合法动作上更新在线代价 Critic 的分布外惩罚。第 3 步的 `warm-tuned` 配置先拟合离线记录动作，再按 CPQ 的奖励、代价目标和 Actor 筛选规则训练；与默认随机初始化配置区分记录。
+- [CAPS-IQL](baseline672/caps_iql.py) 沿用[作者的多策略头选取规则](https://github.com/yassineCh/CAPS/blob/f578c22d1ef43e5cfd400779bac9becb98b33733/osrl/algorthims/capsiql.py)。`--cost-limit` 是整回合事故代价预算；若没有动作符合预算，选估计代价最低的动作。
+- [GDCBF](baseline672/gdcbf.py) 参照[作者的 MetaDrive smooth 版本](https://github.com/AyanRoy24/GDCBF/tree/ead3712adcbc9123781b07e006704178d58753d9/Metadrive)。双屏障从扩散动作中筛选；−1/+25 仅是训练标签。与作者实现不同，本版在事故或成功末步直接用该步标签作为屏障目标；仅超时仍用后继估值。
+- [LSPC-O](baseline672/lspc.py) 参照[作者实现](https://github.com/PrajwalKoirala/LSPC-Safe-Offline-RL/tree/6bad52294101b1b27ad48e42f1966cbf7ea5c8f6)，用代价学习动作解码器，用奖励训练潜在动作选择器，驾驶时二者一起使用。脚本的安全门槛用于训练，不是接管阈值。
 - 添加下一个方法时，复用 [load_episodes](baseline672/data.py)，为自己的 checkpoint 实现 `reset()`、`act(obs)`、`observe(action,reward,cost)`，在[驾驶入口](baseline672/drive.py)的 `MODULES` 注册；如果新策略使用 BEV，还需启用相应环境观测。附训练和驾驶两条命令即可。
 - 单元测试：`python -m pytest -q tests`（不需要下载完整数据）。
 
