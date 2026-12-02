@@ -1,6 +1,6 @@
 # FUSION Baselines · MetaDrive 离线驾驶
 
-用同一份 **672 条离线轨迹**从头训练 FUSION、Safe BC、CPQ、CAPS-IQL、GDCBF 或 LSPC，再把**自己训练出的策略**放入 MetaDrive 实际驾驶。代码与[训练数据](https://github.com/lxKong1/fusion-baselines/releases/tag/offline672-v1)在同一个仓库。
+用同一份 **672 条离线轨迹**从头训练 FUSION、Safe BC、CPQ、CAPS-IQL、GDCBF 或 LSPC-O，再把**自己训练出的策略**放入 MetaDrive 实际驾驶。代码与[训练数据](https://github.com/lxKong1/fusion-baselines/releases/tag/offline672-v1)在同一个仓库。
 
 ## 1. 获取代码和配置环境
 
@@ -17,7 +17,7 @@ python -m pip check
 
 所有命令都在仓库根目录运行。如果环境已建好，直接激活即可。我们使用 Python 3.8.20、PyTorch 1.10.1、Gym 0.21 和 [FUSION 作者的 MetaDrive fork](https://github.com/HenryLHH/metadrive_clean)；安装脚本固定了提交并修正其 Gym 依赖声明，请勿替换为 PyPI 最新版。环境文件面向 Linux x86-64。
 
-**已克隆 `main` 的同学**：在干净的 main 里运行 `git pull --ff-only origin main`，激活原环境即可；有自己的未提交工作请先保留。无需重装环境、安装 JAX 或重下已解包的数据。见[三种新基线和 CPQ 的训练、开车与复核命令](docs/three-baselines-offline672.md)。
+**已克隆 `main` 的同学**：在干净的 main 里运行 `git pull --ff-only origin main`，激活原环境即可；有自己的未提交工作请先保留。无需重装环境、安装 JAX 或重下已解包的数据。数据已校验通过的话，直接从第 3 步选择算法。
 
 ## 2. 下载数据
 
@@ -42,7 +42,7 @@ python -m baseline672.data verify
 
 ## 3. 训练baseline，测试效果
 
-以下三组命令彼此独立；**CAPS-IQL、GDCBF、LSPC** 的完整训练和驾驶命令在[上手页](docs/three-baselines-offline672.md)。短训练只验证流程，不衡量性能。重复实验请换新的输出文件名，避免覆盖。
+六种算法任选一组：第一条命令从头训练，第二条命令加载**你刚训练出的本地权重**，在 MetaDrive 环岛驾驶。不需要下载预训练模型。重复实验请换新的输出文件名，并相应更新驾驶命令的 `--checkpoint`。前三组是 CPU 短训示例，只用于验证流程。
 
 **FUSION**
 
@@ -65,9 +65,34 @@ python -m baseline672.cpq_policy --data dataset/offline672-v1 --output output/cp
 python -m baseline672.drive --algo cpq --checkpoint output/cpq-smoke.pt --scene O --traffic-density 0.2 --seed 940000
 ```
 
-默认无窗口；本机有图形桌面时在驾驶命令后加 **`--render`** 看 MetaDrive 视图。可用 `--episodes 3` 连续驾驶三回合，`--traffic-density 0.3` 调车流量，`--scene` 可选 S/O/R/T/X。车辆执行加载的策略动作（转向、油门/制动），没有外部接管；每回合打印步数、终止原因、累计奖励、代价和权重摘要。只加载可信的 PyTorch 权重。
+这三个短训示例若要延长，可替换 `--steps`、`--batch-size` 并更换输出路径：FUSION 为 4,000 次更新 / batch 128，Safe BC 为 50,000 / 128，CPQ 为 100,000 / 512。它们是示例，不是统一或调优过的比较预算。
 
-较长训练可从以下预算起步，在上面的命令里替换 `--steps`、`--batch-size` 并更换 `--output` 路径：FUSION 为 4,000 次更新 / batch 128，Safe BC 为 50,000 / 128，CPQ 为 100,000 / 512。驾驶时 `--checkpoint` 指向新文件。它们是示例，不是统一或调优过的比较预算；正式比较请固定场景、密度及独立评估种子。
+下面三组使用已验证的训练配置，均用全部 672 条轨迹，训练种子为 `1`；没有 GPU 时，把训练命令末尾的 `cuda:0` 换成 `cpu` 即可。
+
+**CAPS-IQL（训练 10,000 步，测试最终权重）**
+
+```bash
+bash scripts/train_three_baselines.sh caps-iql 1 output/caps-s1.pt cuda:0
+python -m baseline672.drive --algo caps-iql --checkpoint output/caps-s1.pt --scene O --traffic-density 0.2 --seed 940000 --episodes 3
+```
+
+**GDCBF（smooth 版本，训练 20,000 步，测试最终权重）**
+
+```bash
+bash scripts/train_three_baselines.sh gdcbf 1 output/gdc-s1.pt cuda:0
+python -m baseline672.drive --algo gdcbf --checkpoint output/gdc-s1.pt --scene O --traffic-density 0.2 --seed 940000 --episodes 3
+```
+
+**LSPC-O（训练 10,000 步，测试第 5,000 步权重）**
+
+```bash
+bash scripts/train_three_baselines.sh lspc 1 output/lspc-s1.pt cuda:0
+python -m baseline672.drive --algo lspc --checkpoint output/lspc-s1-step5000.pt --scene O --traffic-density 0.2 --seed 940000 --episodes 3
+```
+
+LSPC-O 的命令名是 `lspc`。`lspc-s1-step5000.pt` 由这次训练自动保存，是之前在开发场景选定的中间权重，不是要另外下载的文件。
+
+默认无窗口；本机有图形桌面时，在驾驶命令后加 **`--render`** 可看 MetaDrive 原生视图。`--episodes` 控制回合数，`--traffic-density` 控制车流密度，`--scene` 可选 S/O/R/T/X。车辆执行该策略自己的动作，没有外部接管；每回合打印步数、终止原因、累计奖励、代价和权重摘要。只加载可信的 PyTorch 权重。正式比较请使用相同场景、密度和独立评估种子。
 
 ## 4. 适配和扩展
 
