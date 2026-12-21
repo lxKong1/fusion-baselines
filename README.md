@@ -17,7 +17,7 @@ python -m pip check
 
 所有命令都在仓库根目录运行。如果环境已建好，直接激活即可。我们使用 Python 3.8.20、PyTorch 1.10.1、Gym 0.21 和 [FUSION 作者的 MetaDrive fork](https://github.com/HenryLHH/metadrive_clean)；安装脚本固定了提交并修正其 Gym 依赖声明，请勿替换为 PyPI 最新版。环境文件面向 Linux x86-64。
 
-**已克隆 `main` 的同学**：在干净的 main 里运行 `git pull --ff-only origin main`，激活原环境即可；有自己的未提交工作请先保留。无需重装 MetaDrive 环境或重下已解包的数据。只有训练 BCRL 需要按第 3 步单独安装 JAX 环境。
+**已克隆 `main` **：在干净的 main 里运行 `git pull --ff-only origin main`，激活原环境即可；有自己的未提交工作请先保留。无需重装 MetaDrive 环境或重下已解包的数据。只有训练 BCRL 需要按第 3 步单独安装 JAX 环境。
 
 ## 2. 下载数据
 
