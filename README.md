@@ -1,6 +1,6 @@
 # FUSION Baselines · MetaDrive 离线驾驶
 
-用同一份 **672 条离线轨迹**从头训练 FUSION、Safe BC、CPQ、CAPS-IQL、GDCBF 或 LSPC-O，再把**自己训练出的策略**放入 MetaDrive 实际驾驶。代码与[训练数据](https://github.com/lxKong1/fusion-baselines/releases/tag/offline672-v1)在同一个仓库。
+用同一份 **672 条离线轨迹**从头训练 FUSION、Safe BC、CPQ、CAPS-IQL、GDCBF、LSPC-O 或 BCRL，再把**自己训练出的策略**放入 MetaDrive 实际驾驶。代码与[训练数据](https://github.com/lxKong1/fusion-baselines/releases/tag/offline672-v1)在同一个仓库。
 
 ## 1. 获取代码和配置环境
 
@@ -17,7 +17,7 @@ python -m pip check
 
 所有命令都在仓库根目录运行。如果环境已建好，直接激活即可。我们使用 Python 3.8.20、PyTorch 1.10.1、Gym 0.21 和 [FUSION 作者的 MetaDrive fork](https://github.com/HenryLHH/metadrive_clean)；安装脚本固定了提交并修正其 Gym 依赖声明，请勿替换为 PyPI 最新版。环境文件面向 Linux x86-64。
 
-**已克隆 `main` 的同学**：在干净的 main 里运行 `git pull --ff-only origin main`，激活原环境即可；有自己的未提交工作请先保留。无需重装环境、安装 JAX 或重下已解包的数据。数据已校验通过的话，直接从第 3 步选择算法。
+**已克隆 `main` 的同学**：在干净的 main 里运行 `git pull --ff-only origin main`，激活原环境即可；有自己的未提交工作请先保留。无需重装 MetaDrive 环境或重下已解包的数据。只有训练 BCRL 需要按第 3 步单独安装 JAX 环境。
 
 ## 2. 下载数据
 
@@ -37,12 +37,13 @@ python -m baseline672.data verify
 | CAPS-IQL | 全部 672 条；用原始事故 cost 训练负代价价值，部署时按剩余预算选策略头 | 当前 state35 |
 | GDCBF | 全部 672 条；仅在训练内部将原始 cost 换算成屏障标签，部署时给扩散候选动作打分 | 当前 state35 |
 | LSPC-O | 全部 672 条；用代价优势学习安全动作解码器，用奖励优势学习潜在动作选择器 | 当前 state35 |
+| BCRL | 全部 672 条；学习任务策略和安全策略，驾驶时根据剩余预算和状态代价估计切换 | 当前 state35 |
 
 数据来自 472 条人工驾驶、200 条 FUSION 驾驶，保留 141,345 个有效转移；556 次成功、77 次碰撞、38 次离路、1 次超时。没有预先拆分训练/验证/测试集。每条 T 步轨迹包含 T+1 帧观测（35 维状态、240 维 LiDAR、5×84×84 的语义鸟瞰图），以及 T 个二维动作、奖励、碰撞或离路代价、终止标记和超时标记。`manifest.json` 记录轨迹来源、场景、种子、结局及校验信息。
 
 ## 3. 训练baseline，测试效果
 
-六种算法任选一组。第一条命令用第 2 步下载的 offline672 从头训练，第二条命令在 MetaDrive 环岛测试自己的模型：`--checkpoint` 填第一条命令的输出路径即可。不需要下载预训练模型。重跑时请换一个输出文件名，两条命令里的路径一起改。文件名含 `-smoke` 的是 CPU 短训示例，只用于验证流程。
+七种算法任选一组。用第 2 步下载的 offline672 从头训练，再在 MetaDrive 环岛测试自己的模型：`--checkpoint` 填本次训练生成的权重路径。不需要下载预训练模型。重跑时请换一个输出路径，训练和驾驶命令里的路径一起改。文件名含 `-smoke` 的是 CPU 短训示例，只用于验证流程。
 
 **FUSION**
 
@@ -97,6 +98,21 @@ bash scripts/train_three_baselines.sh lspc 1 output/lspc-s1.pt cuda:0
 python -m baseline672.drive --algo lspc --checkpoint output/lspc-s1.pt --scene O --traffic-density 0.2 --seed 940000 --episodes 3
 ```
 
+**BCRL**
+
+首次训练先运行一次安装脚本。它下载固定版本的作者代码，在 `output/bcrl-env` 单独安装 Python 3.11 和 CPU 版 JAX（找不到 `python3.11` 时用 Conda 创建）。保持第 1 步的 MetaDrive 环境激活即可。
+
+```bash
+bash scripts/install_bcrl.sh
+```
+
+训练时 `--output` 指定新目录，步数须为 10 的倍数。驾驶时用原环境的 `python`，加载该目录下的 `bcrl-<步数>.npz`。
+
+```bash
+output/bcrl-env/bin/python -m baseline672.bcrl_train --steps 10000 --seed 0 --normalize --max-cost-to-learn 0.1 --output output/bcrl-s0
+python -m baseline672.drive --algo bcrl --checkpoint output/bcrl-s0/bcrl-10000.npz --cost-limit 0.2 --scene O --traffic-density 0.2 --seed 940000 --episodes 3
+```
+
 默认无窗口；在有图形桌面的机器上，给驾驶命令加 `--render` 即可观看。`--episodes` 控制回合数，`--traffic-density` 控制车流密度，`--scene` 可选 S/O/R/T/X。车辆执行自己的策略，没有外部接管。正式比较请使用相同场景、密度和独立评估种子；加 `--fresh-env` 可逐回合重建环境并记录起点指纹。
 
 要保存测试结果，在驾驶命令后加 `--results output/drive.jsonl`；结束后运行 `python -m baseline672.drive_summary output/drive.jsonl` 汇总到达、碰撞、离路、超时、平均奖励和平均事故代价。每次测试使用新文件名。判断事故看 `outcome` 和 `cost`（首次碰撞或离路为 1），不要把模拟器的稠密代价 `env_cost` 或算法自己的筛选率当成事故率。只加载可信的 PyTorch 权重。
@@ -109,6 +125,7 @@ python -m baseline672.drive --algo lspc --checkpoint output/lspc-s1.pt --scene O
 - [CAPS-IQL](baseline672/caps_iql.py) 沿用[作者的多策略头选取规则](https://github.com/yassineCh/CAPS/blob/f578c22d1ef43e5cfd400779bac9becb98b33733/osrl/algorthims/capsiql.py)。`--cost-limit` 是整回合事故代价预算；若没有动作符合预算，选估计代价最低的动作。
 - [GDCBF](baseline672/gdcbf.py) 参照[作者的 MetaDrive smooth 版本](https://github.com/AyanRoy24/GDCBF/tree/ead3712adcbc9123781b07e006704178d58753d9/Metadrive)。双屏障从扩散动作中筛选；−1/+25 仅是训练标签。与作者实现不同，本版在事故或成功末步直接用该步标签作为屏障目标；仅超时仍用后继估值。
 - [LSPC-O](baseline672/lspc.py) 参照[作者实现](https://github.com/PrajwalKoirala/LSPC-Safe-Offline-RL/tree/6bad52294101b1b27ad48e42f1966cbf7ea5c8f6)，用代价学习动作解码器，用奖励训练潜在动作选择器，驾驶时二者一起使用。脚本的安全门槛用于训练，不是接管阈值。
+- [BCRL](baseline672/bcrl_train.py) 直接调用[作者确定性版本](https://github.com/janakact/bcrl/blob/c4de5223bf6c2b237c47419bb736163019fc9f12/bcrl_det.py)的训练更新，补丁只移除 DSRL 环境注册导入。`--normalize` 和 `--max-cost-to-learn` 分别启用原版奖励与代价归一化、设置训练预算采样上限，避免 0/1 事故预算在推理时全部落到同一个下限。[驾驶时](baseline672/bcrl.py)的 `--cost-limit` 是回合预算，与车流密度无关；`safe_steps` 是安全策略的执行步数，`switches` 是两支策略之间的切换次数。
 - 添加下一个方法时，复用 [load_episodes](baseline672/data.py)，为自己的 checkpoint 实现 `reset()`、`act(obs)`、`observe(action,reward,cost)`，在[驾驶入口](baseline672/drive.py)的 `MODULES` 注册；如果新策略使用 BEV，还需启用相应环境观测。附训练和驾驶两条命令即可。
 - 单元测试：`python -m pytest -q tests`（不需要下载完整数据）。
 

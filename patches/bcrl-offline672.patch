@@ -1,0 +1,10 @@
+diff --git a/bcrl_det.py b/bcrl_det.py
+--- a/bcrl_det.py
++++ b/bcrl_det.py
+@@ -24,6 +24,5 @@
+ from flax.training.train_state import TrainState
+ from omegaconf import OmegaConf
+ from pydantic import BaseModel, ConfigDict
+-import dsrl as _dsrl
+ from utils import (
+     ensemblize, save_model, Transition,

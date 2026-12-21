@@ -13,7 +13,7 @@ from fusion.costs import COLLISION_KEYS, collision_from_record, safety_cost_from
 
 
 MODULES = {"fusion": "fusion_policy", "safe-bc": "safe_bc", "cpq": "cpq_policy",
-           "caps-iql": "caps_iql", "gdcbf": "gdcbf", "lspc": "lspc"}
+           "caps-iql": "caps_iql", "gdcbf": "gdcbf", "lspc": "lspc", "bcrl": "bcrl"}
 
 
 def build_environment_config(args):
@@ -109,7 +109,7 @@ def main():
     p.add_argument("--gdcbf-candidates", type=int, help="GDCBF only: override proposal count for barrier selection")
     p.add_argument("--gdcbf-repeat-final", type=int, help="GDCBF only: override final DDPM repeats")
     p.add_argument("--cost-limit", type=float, default=None,
-                   help="CAPS-IQL only: override the checkpoint's raw episode budget [0,1]")
+                   help="CAPS-IQL/BCRL: override the checkpoint's raw episode budget [0,1]")
     p.add_argument("--render", action="store_true", help="Open the native MetaDrive window")
     p.add_argument("--action-stats", action="store_true", help="record actual steering/braking summary per episode")
     p.add_argument("--results", type=Path, help="also stream per-episode JSON to a new JSONL file")
@@ -122,8 +122,8 @@ def main():
         p.error("--gdcbf-candidates requires GDCBF and a positive integer")
     if args.gdcbf_repeat_final is not None and (args.algo != "gdcbf" or args.gdcbf_repeat_final < 0):
         p.error("--gdcbf-repeat-final requires GDCBF and a nonnegative integer")
-    if args.cost_limit is not None and (args.algo != "caps-iql" or not 0 <= args.cost_limit <= 1):
-        p.error("--cost-limit is a CAPS-IQL raw budget in [0,1]")
+    if args.cost_limit is not None and (args.algo not in ("caps-iql", "bcrl") or not 0 <= args.cost_limit <= 1):
+        p.error("--cost-limit is a CAPS-IQL/BCRL raw budget in [0,1]")
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     from panda3d.core import loadPrcFileData
@@ -144,7 +144,7 @@ def main():
         policy.n = args.gdcbf_candidates
     if args.gdcbf_repeat_final is not None:
         policy.repeat_final = args.gdcbf_repeat_final
-    if args.algo == "caps-iql":
+    if args.algo in ("caps-iql", "bcrl"):
         policy.configure(args.horizon, args.cost_limit)
     config = build_environment_config(args)
     digest = hashlib.sha256(args.checkpoint.read_bytes()).hexdigest()

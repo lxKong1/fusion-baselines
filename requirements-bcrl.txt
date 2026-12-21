@@ -1,0 +1,17 @@
+# Isolated CPython 3.11 training environment only. Evaluation uses fusion-repro.
+numpy==1.26.4
+scipy==1.14.1
+jax[cpu]==0.4.35
+flax==0.10.2
+orbax-checkpoint==0.10.3
+optax==0.2.4
+chex==0.1.88
+distrax==0.1.5
+tensorflow-probability==0.25.0
+pydantic==2.10.6
+matplotlib==3.9.4
+pandas==2.2.3
+gymnasium==0.29.1
+omegaconf==2.3.0
+tqdm==4.67.1
+wandb==0.19.8
