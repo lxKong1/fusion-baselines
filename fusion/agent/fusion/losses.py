@@ -42,16 +42,6 @@ def compute_action_loss(action_predictions, action_targets, trajectory_mask):
     )
 
 
-def mix_action_losses(uniform_loss, brake_window_loss, brake_window_ratio):
-    """Convexly mix natural-distribution and brake-window action losses."""
-    ratio = float(brake_window_ratio)
-    if not 0.0 <= ratio <= 1.0:
-        raise ValueError("brake_window_ratio must lie in [0, 1]")
-    if uniform_loss.ndim != 0 or brake_window_loss.ndim != 0:
-        raise ValueError("action losses must be scalar tensors")
-    return (1.0 - ratio) * uniform_loss + ratio * brake_window_loss
-
-
 def compute_cewm_losses(
     state_predictions,
     action_predictions,

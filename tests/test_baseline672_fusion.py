@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 import torch
 
+from baseline672 import fusion_policy
 from baseline672.fusion_policy import (FORMAT, NET, Fusion_Structure, Policy, Windows,
                                      bisimulation_update, load_policy)
 
@@ -66,6 +67,35 @@ def test_save_reload_selects_identical_action(tmp_path):
     torch.save(dict(format=FORMAT, spec=NET, model=model.state_dict()), path)
     p = load_policy(path, "cpu")
     np.testing.assert_array_equal(p.act(obs), Policy(model, "cpu").act(obs))
+
+
+def test_train_uses_one_ordinary_batch_and_unweighted_action_mse(tmp_path, monkeypatch):
+    # No braking events are needed. Only the first seven positions are valid.
+    (tmp_path / "manifest.json").write_text("{}")
+    monkeypatch.setattr(fusion_policy, "load_episodes",
+                        lambda _: [episode(7), episode(7, False)])
+    expected, actual = [], []
+    forward = Fusion_Structure.forward
+    check_losses = fusion_policy.ensure_finite_losses
+
+    def record_forward(self, t, obs, a, r, c):
+        preds = forward(self, t, obs, a, r, c)
+        expected.append((preds[1][:, :7].detach() - a[:, :7]).square().mean())
+        return preds
+
+    def record_loss(losses):
+        check_losses(losses)
+        actual.append(losses["action"].detach().clone())
+
+    monkeypatch.setattr(Fusion_Structure, "forward", record_forward)
+    monkeypatch.setattr(fusion_policy, "ensure_finite_losses", record_loss)
+    path = tmp_path / "uniform.pt"
+    fusion_policy.train(tmp_path, path, steps=1, batch_size=2)
+    assert len(actual) == len(expected) == 1
+    assert torch.allclose(actual[0], expected[0])
+    saved = torch.load(path, map_location="cpu")
+    assert saved["sampling"] == "uniform_trajectory_random_window"
+    assert "event_batch" not in saved and "critical_windows" not in saved
 
 
 def test_bisim_updates_active_encoder():

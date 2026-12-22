@@ -1,7 +1,7 @@
 """Train/reload the multimodal FUSION task policy on all offline672 episodes.
 
-This is a policy baseline, not the separately trained probabilistic world model
-or REF. Reuses the existing architecture, CEWM losses and CPA replay code.
+Sample trajectories uniformly and train on random contiguous windows.
+This is the task policy only, not the separate probabilistic world model or REF.
 """
 import argparse
 from collections import deque
@@ -18,15 +18,14 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader, RandomSampler
 
 from baseline672.data import load_episodes
-from fusion.agent.fusion.losses import (compute_action_loss, compute_cewm_losses,
-                                        ensure_finite_losses, mix_action_losses)
+from fusion.agent.fusion.losses import compute_cewm_losses, ensure_finite_losses
 from fusion.agent.fusion.model import Fusion_Structure
-from fusion.agent.fusion.risk_error_replay import SeverityCpaEventWindowDataset
 from fusion.agent.fusion.rollout import predict_action_and_values
 from fusion.agent.fusion.utils import _sample_window_start, discount_cumsum
 
 
 FORMAT = "offline672-fusion-policy-v1"
+SAMPLING = "uniform_trajectory_random_window"
 NET = dict(state_dim=35, act_dim=2, n_blocks=3, h_dim=64, context_len=20,
            n_heads=1, drop_p=0.1, max_timestep=1000, use_bev=True)
 RTG_SCALE, CTG_SCALE = 300., 10.
@@ -117,12 +116,9 @@ def train(data, output, steps=4000, batch_size=128, device="cpu", seed=0):
     device = torch.device(device)
     episodes = load_episodes(data)  # all 672, including the 115 failures
     ds = Windows(episodes)
-    events = SeverityCpaEventWindowDataset(ds, score_threshold=.250)
-    event_batch = min(len(events), max(1, min(32, batch_size // 4)))
-    normal = repeat_loader(DataLoader(ds, batch_size=batch_size,
+    # All trajectories have equal probability, independent of actions and cost.
+    batches = repeat_loader(DataLoader(ds, batch_size=batch_size,
         sampler=RandomSampler(ds, replacement=True, num_samples=batch_size * 500)))
-    special = repeat_loader(DataLoader(events, batch_size=event_batch, shuffle=True,
-        generator=torch.Generator().manual_seed(seed + 104729)))
     model = Fusion_Structure(**NET).to(device).train()
     optim = torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=1e-4)
     bis_params = itertools.chain.from_iterable(getattr(model, name).parameters()
@@ -131,17 +127,13 @@ def train(data, output, steps=4000, batch_size=128, device="cpu", seed=0):
     bis_optim = torch.optim.AdamW(bis_params, lr=1e-4, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optim,
         lambda k: 1. if k <= 25000 else min(.1, np.exp(-1e-4 * (k - 25000))))
-    print("FUSION: {} episodes, {} transitions, {} critical windows; {} steps, device={}"
+    print("FUSION: {} episodes, {} transitions, sampling={}; {} steps, device={}"
           .format(len(ds), sum(len(ep["actions"]) for ep in episodes),
-                  len(events), steps, device), flush=True)
+                  SAMPLING, steps, device), flush=True)
     for i in range(1, steps + 1):
-        t, obs, a, r, c, m = on_device(next(normal), device)
+        t, obs, a, r, c, m = on_device(next(batches), device)
         preds = model(t, obs, a, r, c)
         losses = compute_cewm_losses(*preds, obs[0], a, r, c, m)
-        te, oe, ae, re, ce, me = on_device(next(special), device)
-        epred = model(te, oe, ae, re, ce)[1]
-        losses["action"] = mix_action_losses(losses["action"],
-                                             compute_action_loss(epred, ae, me), .10)
         ensure_finite_losses(losses)
         total = sum(losses.values())
         optim.zero_grad()
@@ -152,13 +144,13 @@ def train(data, output, steps=4000, batch_size=128, device="cpu", seed=0):
         optim.step()
         scheduler.step()
         if i % 500 == 0:
-            bisimulation_update(model, bis_optim, on_device(next(normal), device))
+            bisimulation_update(model, bis_optim, on_device(next(batches), device))
         if i == 1 or i % 100 == 0 or i == steps:
             print("update={} total={:.6f} action={:.6f}".format(
                 i, total.item(), losses["action"].item()), flush=True)
 
     payload = dict(format=FORMAT, model=model.state_dict(), spec=NET, steps=steps, seed=seed,
-                   batch_size=batch_size, event_batch=event_batch, critical_windows=len(events),
+                   batch_size=batch_size, sampling=SAMPLING,
                    dataset="offline672-v1", manifest_sha256=hashlib.sha256(
                        (Path(data) / "manifest.json").read_bytes()).hexdigest())
     # Do not overwrite an earlier run, even if a concurrent trainer won the race.

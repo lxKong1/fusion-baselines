@@ -47,6 +47,8 @@ python -m baseline672.data verify
 
 **FUSION**
 
+从全部 672 条轨迹中等概率抽取，不筛选或额外加权安全关键事件。旧版权重仍能加载，但包含关键事件重采样的训练结果不能当作这版基线；请换新输出路径从头训练。
+
 ```bash
 python -m baseline672.fusion_policy --data dataset/offline672-v1 --output output/fusion-smoke.pt --steps 2 --batch-size 4 --seed 1 --device cpu
 python -m baseline672.drive --algo fusion --checkpoint output/fusion-smoke.pt --scene O --traffic-density 0.2 --seed 940000
@@ -119,7 +121,7 @@ python -m baseline672.drive --algo bcrl --checkpoint output/bcrl-s0/bcrl-10000.n
 
 ## 4. 适配和扩展
 
-- [FUSION](baseline672/fusion_policy.py) 保留策略骨干、关键制动事件抽样和辅助损失；在本数据集上重新计算回报、代价与事件。部署初始目标为 RTG=200、CTG=0。
+- [FUSION](baseline672/fusion_policy.py) 沿用[作者的轨迹内随机截窗方式](https://github.com/HenryLHH/fusion/blob/dd9e5e4b8211070bbe01b478a028e567216eb90f/fusion/agent/fusion/utils.py#L150)。轨迹间使用等概率有放回抽样，区别于作者按顺序遍历。每个窗口最多 20 步，动作损失只对有效位置计算均方误差；保留状态、回报、代价预测和双模拟辅助训练。新权重记录 `sampling=uniform_trajectory_random_window`。部署初始目标为 RTG=200、CTG=0。
 - [Safe BC](baseline672/safe_bc.py) 按轨迹真实结局和 cost 筛选，用原 StateEncoder 的 35→64→64→4 状态分支模仿动作，推理取有界均值。
 - [CPQ](baseline672/cpq_core.py) 在合法动作上更新在线代价 Critic 的分布外惩罚。第 3 步的 `warm-tuned` 配置先拟合离线记录动作，再按 CPQ 的奖励、代价目标和 Actor 筛选规则训练；与默认随机初始化配置区分记录。
 - [CAPS-IQL](baseline672/caps_iql.py) 沿用[作者的多策略头选取规则](https://github.com/yassineCh/CAPS/blob/f578c22d1ef43e5cfd400779bac9becb98b33733/osrl/algorthims/capsiql.py)。`--cost-limit` 是整回合事故代价预算；若没有动作符合预算，选估计代价最低的动作。
