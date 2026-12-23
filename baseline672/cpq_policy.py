@@ -10,7 +10,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from baseline672.data import VERSION, load_episodes, sha256
+from baseline672.data import N, T, VERSION, load_episodes, sha256
 from .cpq_core import CPQ, CPQMetaDriveConfig, SquashedGaussianMLPActor, logged_action_nll
 from .cpq_support import (action_space_init_loss, fit_support, latent_kl, read_terminal_probe,
                           standardize_replay, terminal_probe, transform_states)
@@ -312,8 +312,8 @@ def train(args):
     summary = dict(episodes=len(episodes), transitions=len(replay.arrays[0]),
                    costs=int(replay.arrays[4].sum()), truncations=replay.truncations,
                    dataset_manifest_sha256=sha256(Path(args.data)/"manifest.json"))
-    if tuple(summary[k] for k in ("episodes", "transitions", "costs", "truncations")) != (672, 141345, 115, 1):
-        raise ValueError("unexpected offline672 CPQ training coverage")
+    if tuple(summary[k] for k in ("episodes", "transitions", "costs", "truncations")) != (N, T, 115, 0):
+        raise ValueError(f"unexpected {VERSION} CPQ training coverage")
     defaults = CPQMetaDriveConfig()
     arch = {k: getattr(defaults, k) for k in
             ("a_hidden_sizes", "c_hidden_sizes", "vae_hidden_sizes", "sample_action_num",

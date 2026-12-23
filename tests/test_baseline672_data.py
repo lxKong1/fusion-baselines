@@ -92,3 +92,20 @@ def test_unpack_unknown_member(tmp_path):
         data.unpack(bundle, tmp_path / "dst", data.sha256(bundle))
     assert not (tmp_path / "unexpected").exists()
     assert not (tmp_path / "dst").exists()
+
+
+def test_upgrade_rejects_unknown_parent_and_never_overwrites(fixture_data, tmp_path):
+    dest = tmp_path / "new"
+    with pytest.raises(ValueError, match="original offline672-v1"):
+        data.upgrade(fixture_data, dest)
+    assert not dest.exists()
+    with pytest.raises(FileExistsError):
+        data.upgrade(fixture_data, fixture_data)
+    assert len(data.load_episodes(fixture_data)) == 3
+
+
+def test_release_has_no_timeout():
+    assert data.VERSION == "offline671-v1"
+    assert (data.N, data.T) == (671, 140345)
+    assert data.OUTCOMES == {"success": 556, "collision": 77, "off_road": 38}
+    assert data.SOURCE_COUNTS == {"human": 472, "policy": 199}

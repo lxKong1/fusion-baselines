@@ -1,4 +1,4 @@
-"""Run upstream deterministic BCRL on offline672. Requires the separate JAX env."""
+"""Run upstream deterministic BCRL on offline671. Requires the separate JAX env."""
 import argparse
 import csv
 from functools import partial
@@ -96,7 +96,7 @@ def train(args):
 
     # bcrl_det.py's MetaDrive overrides. Only the run length, seed, data scales
     # and logging/IO are configured here; all five updates live in the original.
-    cfg = b.IQLConfig(env_name="OfflineMetadrive-offline672-v1", use_wandb=False,
+    cfg = b.IQLConfig(env_name="OfflineMetadrive-" + VERSION, use_wandb=False,
                       seed=args.seed, max_steps=args.steps, expectile=0.6,
                       cost_expectile=0.4, beta=8.0, normalize_cost_and_reward=args.normalize,
                       max_cost_to_learn=args.max_cost_to_learn,
@@ -117,7 +117,7 @@ def train(args):
     if not np.isfinite(cap) or cap < 1:
         raise ValueError("Upper budget must be finite and >= the upstream floor of 1")
     cfg.max_cost_to_learn = float(cap)
-    meta = dict(algorithm="bcrl-det", revision=REVISION, manifest=MANIFEST_SHA256,
+    meta = dict(algorithm="bcrl-det", dataset=VERSION, revision=REVISION, manifest=MANIFEST_SHA256,
                 episodes=len(eps), transitions=len(raw.actions), positives=int(raw.costs.sum()),
                 terminals=int(raw.dones.sum()), timeouts=int(raw.truncations.sum()),
                 seed=args.seed, planned_steps=args.steps, batch_size=cfg.batch_size,

@@ -111,14 +111,14 @@ def test_intermediate_weights_do_not_perturb_training_or_overwrite(tmp_path, mon
     # Simulate only the transport layer: factory receives the same audited data counters as a real run.
     class StubReplay:
         def __init__(self, episodes):
-            c, t = np.zeros(141345), np.zeros(141345)
+            c, t = np.zeros(140345), np.zeros(140345)
             c[:115], t[:671] = 1., 1.
-            self.arrays, self.truncations = (None, None, None, None, c, t), 1
+            self.arrays, self.truncations = (None, None, None, None, c, t), 0
 
         def sample(self, rng, size, device):
             return torch.zeros(size, device=device)
 
-    monkeypatch.setattr(ctrl, "load_episodes", lambda *a, **k: [None] * 672)
+    monkeypatch.setattr(ctrl, "load_episodes", lambda *a, **k: [None] * 671)
     monkeypatch.setattr(ctrl, "Replay", StubReplay)
 
     def factory(args, replay, episodes):

@@ -1,4 +1,4 @@
-"""Train/reload the multimodal FUSION task policy on all offline672 episodes.
+"""Train/reload the multimodal FUSION task policy on the filtered offline671 dataset.
 
 Sample trajectories uniformly and train on random contiguous windows.
 This is the task policy only, not the separate probabilistic world model or REF.
@@ -17,7 +17,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, RandomSampler
 
-from baseline672.data import load_episodes
+from baseline672.data import VERSION, load_episodes
 from fusion.agent.fusion.losses import compute_cewm_losses, ensure_finite_losses
 from fusion.agent.fusion.model import Fusion_Structure
 from fusion.agent.fusion.rollout import predict_action_and_values
@@ -114,7 +114,7 @@ def train(data, output, steps=4000, batch_size=128, device="cpu", seed=0):
         raise ValueError("steps and batch size must be positive")
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
     device = torch.device(device)
-    episodes = load_episodes(data)  # all 672, including the 115 failures
+    episodes = load_episodes(data)  # all 671, including the 115 failures
     ds = Windows(episodes)
     # All trajectories have equal probability, independent of actions and cost.
     batches = repeat_loader(DataLoader(ds, batch_size=batch_size,
@@ -151,7 +151,7 @@ def train(data, output, steps=4000, batch_size=128, device="cpu", seed=0):
 
     payload = dict(format=FORMAT, model=model.state_dict(), spec=NET, steps=steps, seed=seed,
                    batch_size=batch_size, sampling=SAMPLING,
-                   dataset="offline672-v1", manifest_sha256=hashlib.sha256(
+                   dataset=VERSION, manifest_sha256=hashlib.sha256(
                        (Path(data) / "manifest.json").read_bytes()).hexdigest())
     # Do not overwrite an earlier run, even if a concurrent trainer won the race.
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -229,7 +229,7 @@ def load_policy(checkpoint, device="cpu"):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--data", default="dataset/offline672-v1")
+    p.add_argument("--data", default="dataset/" + VERSION)
     p.add_argument("--output", required=True, help="new checkpoint file; never overwritten")
     p.add_argument("--steps", type=int, default=4000)
     p.add_argument("--seed", type=int, default=0)

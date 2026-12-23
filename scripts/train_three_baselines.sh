@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Train a real deployable policy on offline672-v1, without REF or an online teacher.
+# Train a real deployable policy on offline671-v1, without REF or an online teacher.
 # Usage: bash scripts/train_three_baselines.sh {caps-iql|gdcbf|lspc} SEED NEW_OUTPUT.pt [DEVICE]
 set -euo pipefail
 if [[ $# -lt 3 || $# -gt 4 ]]; then
   echo "usage: bash scripts/train_three_baselines.sh {caps-iql|gdcbf|lspc} SEED NEW_OUTPUT.pt [DEVICE]" >&2
   exit 2
 fi
-common=(--data dataset/offline672-v1 --seed "$2" --output "$3" --device "${4:-cuda:0}"
+common=(--data dataset/offline671-v1 --seed "$2" --output "$3" --device "${4:-cuda:0}"
         --threads 2 --batch-size 512 --log-every 1000)
 case "$1" in
   caps-iql) module=caps_iql

@@ -1,6 +1,6 @@
 # FUSION Baselines · MetaDrive 离线驾驶
 
-用同一份 **672 条离线轨迹**从头训练 FUSION、Safe BC、CPQ、CAPS-IQL、GDCBF、LSPC-O 或 BCRL，再把**自己训练出的策略**放入 MetaDrive 实际驾驶。代码与[训练数据](https://github.com/lxKong1/fusion-baselines/releases/tag/offline672-v1)在同一个仓库。
+用同一份 **671 条离线轨迹**从头训练 FUSION、Safe BC、CPQ、CAPS-IQL、GDCBF、LSPC-O 或 BCRL，再把**自己训练出的策略**放入 MetaDrive 实际驾驶。代码与[训练数据](https://github.com/lxKong1/fusion-baselines/releases/tag/offline671-v1)在同一个仓库。
 
 ## 1. 获取代码和配置环境
 
@@ -17,67 +17,78 @@ python -m pip check
 
 所有命令都在仓库根目录运行。如果环境已建好，直接激活即可。我们使用 Python 3.8.20、PyTorch 1.10.1、Gym 0.21 和 [FUSION 作者的 MetaDrive fork](https://github.com/HenryLHH/metadrive_clean)；安装脚本固定了提交并修正其 Gym 依赖声明，请勿替换为 PyPI 最新版。环境文件面向 Linux x86-64。
 
-**已克隆 `main` **：在干净的 main 里运行 `git pull --ff-only origin main`，激活原环境即可；有自己的未提交工作请先保留。无需重装 MetaDrive 环境或重下已解包的数据。只有训练 BCRL 需要按第 3 步单独安装 JAX 环境。
+**已克隆 `main`**：先保留自己的改动，在干净的 `main` 上运行 `git pull --ff-only origin main`，激活原环境。无需重装 MetaDrive。只有训练 BCRL 需要按第 3 步单独安装 JAX 环境。
 
-## 2. 下载数据
+## 2. 准备数据（二选一）
+
+当前使用 **offline671-v1**：仅移除了旧包中唯一超时的 FUSION 环岛轨迹（O，seed `180031`，1,000 步），不删除碰撞和离路样本。Python 包名仍为 `baseline672`。新旧版本的训练结果请分开记录，闭环评估仍统计超时。
+
+**已有解包后的 `dataset/offline672-v1/`**：更新代码后在本地转换一次，不用重新下载。原目录不动，新目录需要约 4.8 GiB 空间。
 
 ```bash
-curl -fL --retry 3 -O https://github.com/lxKong1/fusion-baselines/releases/download/offline672-v1/offline672-v1.zip
-python -m baseline672.data unpack --archive offline672-v1.zip
+python -m baseline672.data upgrade
 python -m baseline672.data verify
 ```
 
-也可以浏览器进入上面的发布页下载 **offline672-v1.zip**（不是 Source code）。下载约 146 MiB，解包到 `dataset/offline672-v1/`，约 4.9 GiB。解包时校验文件，不覆盖已存在的目录。ZIP SHA256：`d7a9096d3b418628ef3a154159b4166c78de21458212a3f3a061681967d4dbf4`。
+**首次下载**：
+
+```bash
+curl -fL --retry 3 -O https://github.com/lxKong1/fusion-baselines/releases/download/offline671-v1/offline671-v1.zip
+python -m baseline672.data unpack --archive offline671-v1.zip
+python -m baseline672.data verify
+```
+
+也可以浏览器进入上面的发布页下载 **offline671-v1.zip**（不是 Source code）。下载约 144 MiB，解包到 `dataset/offline671-v1/`，约 4.8 GiB。解包时校验文件，不覆盖已存在的目录。ZIP SHA256：`7671dbfb3c49b520f67ff75f1233956ef9f84dfae2e571e9469637d4622d6fc6`。
 
 | 策略 | 使用的数据 | 观察输入 |
 |---|---|---|
-| FUSION | 全部 672 条 | 20 步历史，含 state35、LiDAR、BEV、动作及回报/代价条件 |
+| FUSION | 全部 671 条 | 20 步历史，含 state35、LiDAR、BEV、动作及回报/代价条件 |
 | Safe BC | 筛出的 556 条成功且全程零 cost 的轨迹（124,293 个动作） | 当前 state35 |
-| CPQ | 全部 672 条，含 115 个正 cost 转移 | 当前 state35 |
-| CAPS-IQL | 全部 672 条；用原始事故 cost 训练负代价价值，部署时按剩余预算选策略头 | 当前 state35 |
-| GDCBF | 全部 672 条；仅在训练内部将原始 cost 换算成屏障标签，部署时给扩散候选动作打分 | 当前 state35 |
-| LSPC-O | 全部 672 条；用代价优势学习安全动作解码器，用奖励优势学习潜在动作选择器 | 当前 state35 |
-| BCRL | 全部 672 条；学习任务策略和安全策略，驾驶时根据剩余预算和状态代价估计切换 | 当前 state35 |
+| CPQ | 全部 671 条，含 115 个正 cost 转移 | 当前 state35 |
+| CAPS-IQL | 全部 671 条；用原始事故 cost 训练负代价价值，部署时按剩余预算选策略头 | 当前 state35 |
+| GDCBF | 全部 671 条；仅在训练内部将原始 cost 换算成屏障标签，部署时给扩散候选动作打分 | 当前 state35 |
+| LSPC-O | 全部 671 条；用代价优势学习安全动作解码器，用奖励优势学习潜在动作选择器 | 当前 state35 |
+| BCRL | 全部 671 条；学习任务策略和安全策略，驾驶时根据剩余预算和状态代价估计切换 | 当前 state35 |
 
-数据来自 472 条人工驾驶、200 条 FUSION 驾驶，保留 141,345 个有效转移；556 次成功、77 次碰撞、38 次离路、1 次超时。没有预先拆分训练/验证/测试集。每条 T 步轨迹包含 T+1 帧观测（35 维状态、240 维 LiDAR、5×84×84 的语义鸟瞰图），以及 T 个二维动作、奖励、碰撞或离路代价、终止标记和超时标记。`manifest.json` 记录轨迹来源、场景、种子、结局及校验信息。
+数据来自 472 条人工驾驶、199 条 FUSION 驾驶，保留 140,345 个有效转移；556 次成功、77 次碰撞、38 次离路、0 次超时。没有预先拆分训练/验证/测试集。每条 T 步轨迹包含 T+1 帧观测（35 维状态、240 维 LiDAR、5×84×84 的语义鸟瞰图），以及 T 个二维动作、奖励、碰撞或离路代价、终止标记和超时标记。`manifest.json` 记录轨迹来源、场景、种子、结局及校验信息。
 
 ## 3. 训练baseline，测试效果
 
-七种算法任选一组。用第 2 步下载的 offline672 从头训练，再在 MetaDrive 环岛测试自己的模型：`--checkpoint` 填本次训练生成的权重路径。不需要下载预训练模型。重跑时请换一个输出路径，训练和驾驶命令里的路径一起改。文件名含 `-smoke` 的是 CPU 短训示例，只用于验证流程。
+七种算法任选一组。用第 2 步准备的 offline671-v1 从头训练，再在 MetaDrive 环岛测试自己的模型：`--checkpoint` 填本次训练生成的权重路径。不需要下载预训练模型。重跑时请换一个输出路径，训练和驾驶命令里的路径一起改。文件名含 `-smoke` 的是 CPU 短训示例，只用于验证流程。
 
 **FUSION**
 
-从全部 672 条轨迹中等概率抽取，不筛选或额外加权安全关键事件。旧版权重仍能加载，但包含关键事件重采样的训练结果不能当作这版基线；请换新输出路径从头训练。
+从全部 671 条轨迹中等概率抽取，不筛选或额外加权安全关键事件。旧版权重仍能加载，但包含关键事件重采样的训练结果不能当作这版基线；请换新输出路径从头训练。
 
 ```bash
-python -m baseline672.fusion_policy --data dataset/offline672-v1 --output output/fusion-smoke.pt --steps 2 --batch-size 4 --seed 1 --device cpu
+python -m baseline672.fusion_policy --data dataset/offline671-v1 --output output/fusion-smoke.pt --steps 2 --batch-size 4 --seed 1 --device cpu
 python -m baseline672.drive --algo fusion --checkpoint output/fusion-smoke.pt --scene O --traffic-density 0.2 --seed 940000
 ```
 
 **Safe BC**
 
 ```bash
-python -m baseline672.safe_bc --data dataset/offline672-v1 --output output/safe-bc-smoke.pt --steps 16 --seed 1 --device cpu
+python -m baseline672.safe_bc --data dataset/offline671-v1 --output output/safe-bc-smoke.pt --steps 16 --seed 1 --device cpu
 python -m baseline672.drive --algo safe-bc --checkpoint output/safe-bc-smoke.pt --scene O --traffic-density 0.2 --seed 940000
 ```
 
 **CPQ**
 
 ```bash
-python -m baseline672.cpq_policy --data dataset/offline672-v1 --output output/cpq-smoke.pt --steps 8 --batch-size 128 --seed 1 --device cpu
+python -m baseline672.cpq_policy --data dataset/offline671-v1 --output output/cpq-smoke.pt --steps 8 --batch-size 128 --seed 1 --device cpu
 python -m baseline672.drive --algo cpq --checkpoint output/cpq-smoke.pt --scene O --traffic-density 0.2 --seed 940000
 ```
 
 这三个短训示例若要延长，可替换 `--steps`、`--batch-size` 并更换输出路径：FUSION 为 4,000 次更新 / batch 128，Safe BC 为 50,000 / 128，CPQ 为 100,000 / 512。它们是示例，不是统一或调优过的比较预算。
 
-CPQ 也提供行为初始化的训练方式，初始化同样只用这 672 条离线轨迹，不加载外部模型：
+CPQ 也提供行为初始化的训练方式，初始化同样只用这 671 条离线轨迹，不加载外部模型：
 
 ```bash
 bash scripts/train_cpq_minimal.sh warm-tuned 1 output/cpq-s1.pt cuda:0
 python -m baseline672.drive --algo cpq --checkpoint output/cpq-s1.pt --scene O --traffic-density 0.2 --seed 940000
 ```
 
-下面三组都用全部 672 条轨迹。训练脚本的参数依次是算法名、训练种子、输出路径和设备；没有 GPU 时，把 `cuda:0` 换成 `cpu` 即可。
+下面三组都用全部 671 条轨迹。训练脚本的参数依次是算法名、训练种子、输出路径和设备；没有 GPU 时，把 `cuda:0` 换成 `cpu` 即可。
 
 **CAPS-IQL**
 

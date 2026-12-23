@@ -64,9 +64,9 @@ def load_policy(checkpoint, device="cpu"):
 
 
 def main():
-    from baseline672.data import load_episodes
+    from baseline672.data import N, VERSION, load_episodes
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--data", default="dataset/offline672-v1")
+    p.add_argument("--data", default="dataset/" + VERSION)
     p.add_argument("--output", required=True, type=Path)
     p.add_argument("--steps", type=int, default=50000)
     p.add_argument("--batch-size", type=int, default=128)
@@ -81,11 +81,11 @@ def main():
     torch.manual_seed(args.seed)
     episodes = load_episodes(args.data, safe_only=True)
     if len(episodes) != 556:
-        raise ValueError("offline672-v1 must have 556 successful cost-free episodes")
+        raise ValueError(f"{VERSION} must have 556 successful cost-free episodes")
     x, a = pairs(episodes)
     net = SafeBC().to(args.device)
     opt = torch.optim.Adam(net.parameters(), lr=1e-4)
-    print(f"safe_bc: {len(episodes)}/672 episodes, {len(a)} real actions", flush=True)
+    print(f"safe_bc: {len(episodes)}/{N} episodes, {len(a)} real actions", flush=True)
     for step in range(1, args.steps + 1):
         idx = torch.randint(len(a), (args.batch_size,))
         loss = net.loss(x[idx].to(args.device), a[idx].to(args.device))
@@ -98,7 +98,7 @@ def main():
             print(f"step={step} loss={loss.item():.5f}", flush=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("xb") as f:
-        torch.save(dict(schema=SCHEMA, weights=net.state_dict(), dataset="offline672-v1",
+        torch.save(dict(schema=SCHEMA, weights=net.state_dict(), dataset=VERSION,
                         seed=args.seed, steps=step, batch_size=args.batch_size), f)
 
 

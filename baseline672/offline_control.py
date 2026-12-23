@@ -13,14 +13,14 @@ import torch
 from torch import nn
 
 from .cpq_policy import Replay
-from .data import MANIFEST_SHA256, VERSION, load_episodes
+from .data import MANIFEST_SHA256, N, T, VERSION, load_episodes
 
 
 FORMAT = "offline672-control-v1"
 
 
 def parser(name, width):
-    p = argparse.ArgumentParser(description="Train " + name + " offline on offline672-v1.")
+    p = argparse.ArgumentParser(description="Train " + name + " offline on " + VERSION + ".")
     p.add_argument("--data", type=Path, default=Path("dataset") / VERSION)
     p.add_argument("--output", type=Path, required=True, help="new deployment checkpoint (.pt)")
     p.add_argument("--steps", type=int, required=True, help="number of minibatch updates")
@@ -124,8 +124,8 @@ def fit(args, name, revision, factory):
     summary = dict(episodes=len(episodes), transitions=len(c), positive_cost=int(c.sum()),
                    terminated=int(terminated.sum()), truncated=replay.truncations,
                    dataset=VERSION, manifest_sha256=MANIFEST_SHA256)
-    if (len(episodes), len(c), int(c.sum()), int(terminated.sum()), replay.truncations) != (672, 141345, 115, 671, 1):
-        raise ValueError("unexpected offline672 coverage: " + str(summary))
+    if (len(episodes), len(c), int(c.sum()), int(terminated.sum()), replay.truncations) != (N, T, 115, N, 0):
+        raise ValueError(f"unexpected {VERSION} coverage: " + str(summary))
     model, update, cfg = factory(args, replay, episodes)
     print(json.dumps({"algorithm": name, "data": summary, "config": cfg}), flush=True)
     outfile.parent.mkdir(parents=True, exist_ok=True)

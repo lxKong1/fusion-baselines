@@ -5,6 +5,7 @@ __pycache__/
 /dataset/
 /output/
 /offline672-v1.zip
+/offline671-v1.zip
 *.pt
 *.pth
 .env
