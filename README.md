@@ -19,7 +19,7 @@ python -m pip check
 
 **已克隆 `main`**：先保留自己的改动，在干净的 `main` 上运行 `git pull --ff-only origin main`，激活原环境。无需重装 MetaDrive。只有训练 BCRL 需要按第 3 步单独安装 JAX 环境。
 
-## 2. 准备数据（二选一）
+## 2. 准备数据
 
 当前使用 **offline671-v1**：仅移除了旧包中唯一超时的 FUSION 环岛轨迹（O，seed `180031`，1,000 步），不删除碰撞和离路样本。Python 包名仍为 `baseline672`。新旧版本的训练结果请分开记录，闭环评估仍统计超时。
 
